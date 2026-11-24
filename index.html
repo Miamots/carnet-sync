@@ -1102,7 +1102,7 @@ function viewHome(){
   const gs=[...S.groups.entries()].sort((a,b)=>(a[1].name||"").localeCompare(b[1].name||"","fr"));
   let h=`<section class="card"><h2 style="font-size:1.6rem;margin-bottom:4px">Mes groupes</h2><p class="muted small" style="margin:0 0 12px">Choisissez un groupe pour voir les enfants et leurs fiches.</p><div class="grid">`;
   gs.forEach(([id,g])=>{const n=[...S.children.values()].filter(c=>c.groupId===id).length;const em=EMBLEMS[g.emblem]||EMBLEMS.roue;
-    h+=`<a class="tile" href="#g-${id}"><img src="${img(em.img)}" alt=""><h3>${esc(g.name)}</h3><span class="meta">Fiche ${esc(tpl(g).nom)} · ${n} enfant${n>1?"s":""}</span></a>`});
+    h+=`<a class="tile" href="#g-${id}"><img src="${grpImg(g)}" alt=""${g.emPh?' style="border-radius:50%;object-fit:cover"':""}><h3>${esc(g.name)}</h3><span class="meta">Fiche ${esc(tpl(g).nom)} · ${n} enfant${n>1?"s":""}</span></a>`});
   h+=`<button class="tile add" data-act="newGroup"><span class="plus">+</span>Nouveau groupe</button></div>${gs.map(([id])=>classerBand(id,"home")).join("")}</section>`;
   if(window.SYNC)h+=SYNC.card();
   if(window.CARNET_LOCAL){const ba=LOCAL.meta.backupAt;h+=`<section class="card"><details class="ogdet" data-dk="backup" ${openDetails.has("backup")?"open":""}><summary><h3 style="font-size:1.35rem;display:inline">Sauvegarde et partage</h3> <span class="muted small">${ba?"dernière : "+fmtD(String(ba).slice(0,10)):"aucune encore"}</span></summary><p class="muted small" style="margin:2px 0 10px">Le carnet garde tout sur cet appareil, sans rien envoyer en ligne. Sauvegardez régulièrement et gardez le fichier en lieu sûr. Pour travailler à deux : envoyez votre sauvegarde à votre collègue, qui la <b>fusionne</b> avec son carnet. ${ba?"Dernière sauvegarde : "+fmtD(ba,true)+".":"Aucune sauvegarde pour l'instant."}</p>
@@ -1122,7 +1122,7 @@ function viewGroup(gid){S.fromTerrain=null;S.scOnly=null;
   const g=S.groups.get(gid);if(!g){crumbs([]);return`<div class="card empty">Ce groupe n'existe plus. <a href="#accueil">Retour aux groupes</a></div>`}
   crumbs([`<span>${esc(g.name)}</span>`]);
   const em=EMBLEMS[g.emblem]||EMBLEMS.roue;const kids=childrenOf(gid);
-  let h=`<section class="card"><div class="ghead"><img src="${img(em.img)}" alt=""><div style="flex:1"><h2>${esc(g.name)}</h2><div class="muted small">Fiche ${esc(tpl(g).nom)}${g.equipe?" · "+esc(g.equipe):""}</div></div><button class="btn ghost" data-act="editGroup" data-id="${gid}">Modifier</button></div>${grpBar(gid,g)}
+  let h=`<section class="card"><div class="ghead"><img src="${grpImg(g)}" alt=""${g.emPh?' style="border-radius:50%;object-fit:cover"':""}><div style="flex:1"><h2>${esc(g.name)}</h2><div class="muted small">Fiche ${esc(tpl(g).nom)}${g.equipe?" · "+esc(g.equipe):""}</div></div><button class="btn ghost" data-act="editGroup" data-id="${gid}">Modifier</button></div>${grpBar(gid,g)}
 
   ${tpl(g).objOnly?`<p class="muted small" style="margin:10px 0 0">Groupe 5-12 ans : touchez un jeune pour noter ses objectifs.</p>`:`<div class="label" style="margin:14px 0 6px">Mode activité · une observation pour tous</div>${scChips(gid)}<details class="sec" style="margin-top:6px"><summary class="small">Toutes les sections</summary><div class="secnav wrap">${OCCS.map(o=>`<a href="#g-${gid}--${o.subs[0]}"><img src="${img(o.img)}" alt="">${esc(shortT(o.titre))}</a>`).join("")}</div></details>`}
   </section>`;
@@ -1369,6 +1369,7 @@ function iaSave(gid,picks,auto){const me=getMe();const X=new Map();const get=cid
   X.forEach((x,cid)=>{S.children.set(cid,x);persist("children",cid)});
   if(qDone.size){const gg=JSON.parse(JSON.stringify(S.groups.get(gid)));gg.inbox=(gg.inbox||[]).filter(q=>!qDone.has(q.id));S.groups.set(gid,gg);persist("groups",gid)}
   closeSheet();render();toast(n?`${n} note${n>1?"s":""} rangée${n>1?"s":""} et corrigée${n>1?"s":""}`:"Tout était déjà correct");
+  if(window._impNext){const f=window._impNext;window._impNext=null;f();return}
   if(n){const ds=picks.filter(p=>p.on).map(p=>p.r.it.date).filter(Boolean).sort();const d=ds[ds.length-1];const ks=[...X.keys()].filter(k=>(S.children.get(k).notes||[]).some(z=>z.date===d)).sort((a,b)=>S.children.get(a).name.localeCompare(S.children.get(b).name,"fr"));
     if(d&&ks.length)openSheet(`<h3>✓ ${n} note${n>1?"s":""} rangée${n>1?"s":""}</h3><p class="muted small">Vérifiez le classement et les cases, enfant par enfant.</p><div class="row-actions"><button class="btn primary" id="rvGo">📅 Revoir la rencontre par enfant</button><button class="btn" id="rvNo">Fermer</button></div>`,s=>{s.querySelector("#rvNo").onclick=closeSheet;s.querySelector("#rvGo").onclick=()=>kidDaySheet(ks[0],d)})}}
 function iaBtn(gid,big){const n=iaPending(gid).length;return `<button class="btn ${big?"primary":"small primary"}" data-act="iaAll" data-id="${gid}" ${n?"":"disabled"}>✨ Tout ranger et corriger${n?` (${n})`:""}</button>${big?"":`<button class="btn ghost small" data-act="notesMenu" data-id="${gid}" title="Reprendre le rangement, importer des notes prises ailleurs">⋯ Notes</button>`}`}
@@ -1651,9 +1652,9 @@ function kidDaySheet(cid,d){const c=S.children.get(cid);if(!c)return;d=d||S.obsD
     ${items.map(noteHTML).join("")}
     ${ph.filter(p=>!items.some(it=>it.n.photo===p.id)).length?`<div class="thumbs" style="margin:6px 0">${ph.filter(p=>!items.some(it=>it.n.photo===p.id)).map(p=>`<button class="thumb" data-dyp="${p.id}" aria-label="Voir la photo"><img src="${blobSrc(p.id)}" data-pid="${p.id}" alt=""></button>`).join("")}</div>`:""}
     ${ck.length?`<h4 style="margin:10px 0 2px">Cases cochées ce jour</h4>${ck.map(k=>`<div class="small" style="display:flex;align-items:center;gap:6px;margin:2px 0"><span style="flex:1">✓ ${esc(stepLabel(c,k)||k)}</span><button class="btn ghost small" data-dyu="${esc(k)}" aria-label="Décocher">✕</button></div>`).join("")}`:""}
-    <details style="margin-top:10px"><summary><b>+ Ajouter ce qui manque</b></summary><textarea class="field" id="dyT" placeholder="Note pour ${esc(c.name)} (${fmtD(d)})"></textarea>${destSel("new",obj?"cat:"+((NCATS[0]||[])[0]||""):"portrait")}<div id="dySg"></div><div class="row-actions"><button class="btn primary small" id="dyAdd">Ajouter</button>${micBtn("dyT")}</div></details>
+    ${assets?`<div class="row-actions" style="margin-top:8px"><label class="btn small">📷 Ajouter une photo du ${fmtD(d)}<input type="file" accept="image/*" hidden id="dyPh"></label></div>`:""}<details style="margin-top:10px"><summary><b>+ Ajouter ce qui manque</b></summary><textarea class="field" id="dyT" placeholder="Note pour ${esc(c.name)} (${fmtD(d)})"></textarea>${destSel("new",obj?"cat:"+((NCATS[0]||[])[0]||""):"portrait")}<div id="dySg"></div><div class="row-actions"><button class="btn primary small" id="dyAdd">Ajouter</button>${micBtn("dyT")}</div></details>
     <div class="row-actions" style="margin-top:12px"><a class="btn ghost" href="#e-${cid}" id="dyF">Fiche</a><button class="btn" id="dyC">Fermer</button></div>`,s=>{
-    const re=()=>kidDaySheet(cid,s.querySelector("#dyD").value||d);
+    const re=()=>kidDaySheet(cid,s.querySelector("#dyD").value||d);const dph=s.querySelector("#dyPh");if(dph)dph.onchange=()=>{const f=dph.files[0];if(f)dayAddPhoto(cid,s.querySelector("#dyD").value||d,f)};
     s.querySelector("#dyC").onclick=closeSheet;s.querySelector("#dyF").onclick=()=>closeSheet();s.querySelector("#dyD").onchange=re;
     s.querySelectorAll("[data-dyn]").forEach(b=>b.onclick=()=>{const k=kids[(ix+(+b.dataset.dyn)+kids.length)%kids.length][0];kidDaySheet(k,s.querySelector("#dyD").value||d)});
     s.querySelectorAll("[data-dyp]").forEach(b=>b.onclick=()=>photoSheet(cid,b.dataset.dyp));
@@ -1727,7 +1728,7 @@ function anImport(gid,txt){let d;try{const m=String(txt).match(/\{[\s\S]*\}/);d=
     const main={enfant:c.name,texte:anUnmask(x.texte!=null&&String(x.texte).trim()?x.texte:note.text,T),dest:x.classement||iaCur(c,note),cases:Array.isArray(x.cases)?x.cases:[]};if(x.niveau)main.niveau=x.niveau;
     res["N"+n]=[main].concat((Array.isArray(x.copies)?x.copies:[]).map(y=>{const kc=S.children.get(y.enfant)?y.enfant:(iaKid(gid,y.enfant)||"");const kn=(S.children.get(kc)||{}).name||y.enfant;return {enfant:kn,texte:anUnmask(y.texte,T),dest:y.classement||"",cases:Array.isArray(y.cases)?y.cases:[]}}))});
   const applyAlso=()=>also.forEach(([c1,n1,A])=>mutChild(c1,x=>{const o=(x.notes||[]).find(z=>z.id===n1);if(o)o.also=[...new Set((o.also||[]).concat(A))]}));
-  const go=()=>{applyAlso();if(!all.length){render();toast(also.length?"Liens ajoutés":"L'analyse ne propose aucun autre changement.");return}iaReview(gid,all,res,{src:"claude"})};
+  const go=()=>{applyAlso();if(!all.length){render();toast(also.length?"Liens ajoutés":"L'analyse ne propose aucun autre changement.");const f=window._impNext;window._impNext=null;f&&f();return}iaReview(gid,all,res,{src:"claude"})};
   if(!all.length&&!del.length&&!also.length){toast(miss?"Aucune de ces notes n'existe sur cet appareil.":"L'analyse ne propose aucun changement.");return false}
   if(del.length){openSheet(`<h3>Notes à supprimer</h3><p class="muted small" style="margin:0">L'analyse propose de retirer ces notes. Elles restent récupérables dans « Notes supprimées » de la fiche.</p>${del.map(([c1,n1,nm,nn],i)=>`<label class="chk" style="display:flex;align-items:flex-start;border-top:1px dashed var(--line);padding:6px 0"><input type="checkbox" data-adel="${i}" checked> <span><b>${esc(nm)}</b> · ${fmtD(nn.date)}<br><span class="small">${esc(nn.text)}</span></span></label>`).join("")}<div class="row-actions"><button class="btn primary" id="adOk">Continuer</button><button class="btn" id="adNo">Annuler l'import</button></div>`,s=>{
       s.querySelector("#adNo").onclick=closeSheet;s.querySelector("#adOk").onclick=()=>{del.forEach(([c1,n1],i)=>{if(s.querySelector(`[data-adel="${i}"]`).checked)mutChild(c1,x=>{x.notes=(x.notes||[]).filter(z=>z.id!==n1)})});closeSheet();setTimeout(go,60)}});return true}
@@ -1760,7 +1761,7 @@ function groupDaySheet(gid,d){const g=S.groups.get(gid);if(!g)return;d=d||S.obsD
         return `<div class="cdj" style="margin:6px 0"><p style="margin:0;white-space:pre-wrap">${n.photo?"📷 ":""}${esc(n.text)}</p>${n.clean?"":`<span class="tag">à ranger</span>`}${sel(n)}${sg.length?`<div class="small" style="margin-top:4px">${sg.map(s=>`<button class="sugchip" data-gdc="${cid}|${esc(s.k)}" data-gdn2="${n.id}">+ ${esc(s.l)}</button>`).join(" ")}</div>`:""}</div>`}).join("")}
       ${ph.length?`<p class="small muted" style="margin:4px 0">📷 ${ph.length} photo${ph.length>1?"s":""}</p>`:""}
       ${ck.length?`<div class="small" style="margin:4px 0">${ck.map(k=>`<span style="display:inline-flex;align-items:center;gap:2px;margin:2px 6px 2px 0;background:#EEF4EA;border-radius:999px;padding:1px 4px 1px 8px">✓ ${esc((stepLabel(c,k)||k).split(" : ").pop())}<button class="x" data-gdu="${cid}|${esc(k)}" aria-label="Décocher" style="font-size:.8rem">✕</button></span>`).join("")}</div>`:""}
-      <details><summary class="small">+ Ajouter une note</summary><textarea class="field" id="gdT-${cid}" placeholder="Note pour ${esc(c.name)} (${fmtD(d)})" style="min-height:60px"></textarea><select class="field" data-gdn="${cid}" style="font-size:.85rem">${D.map(([k,l])=>`<option value="${esc(k)}" ${k===(obj?"cat:"+((NCATS[0]||[])[0]||""):"portrait")?"selected":""}>${esc(l)}</option>`).join("")}</select><div class="row-actions"><button class="btn small primary" data-gda="${cid}">Ajouter</button></div></details></div>`};
+      ${assets?`<label class="btn ghost small" style="margin:4px 0">📷 Photo<input type="file" accept="image/*" hidden data-gdph="${cid}"></label>`:""}<details><summary class="small">+ Ajouter une note</summary><textarea class="field" id="gdT-${cid}" placeholder="Note pour ${esc(c.name)} (${fmtD(d)})" style="min-height:60px"></textarea><select class="field" data-gdn="${cid}" style="font-size:.85rem">${D.map(([k,l])=>`<option value="${esc(k)}" ${k===(obj?"cat:"+((NCATS[0]||[])[0]||""):"portrait")?"selected":""}>${esc(l)}</option>`).join("")}</select><div class="row-actions"><button class="btn small primary" data-gda="${cid}">Ajouter</button></div></details></div>`};
   openSheet(`<h3>📅 Rencontre du jour · ${esc(g.name)}</h3><div style="display:flex;align-items:center;gap:8px;margin:4px 0 8px"><input type="date" class="field" id="gdD" value="${esc(d)}" style="width:auto"><span class="small muted">${withN.length} enfant${withN.length>1?"s":""} avec des notes</span></div>
     ${miss.length?`<p class="small" style="background:#FBF4E2;border-radius:10px;padding:6px 10px;margin:0 0 6px">⚠️ Présent${miss.length>1?"s":""} sans note : ${miss.map(x=>`<button class="sugchip" data-gdk="${x.cid}">${esc(x.c.name)}</button>`).join(" ")}</p>`:""}
     ${miss.concat(withN).map(blk).join("")}
@@ -1769,6 +1770,7 @@ function groupDaySheet(gid,d){const g=S.groups.get(gid);if(!g)return;d=d||S.obsD
     const re=()=>{const box=document.querySelector(".sheet");const y=box?box.scrollTop:0;groupDaySheet(gid,s.querySelector("#gdD").value||d);setTimeout(()=>{const b2=document.querySelector(".sheet");if(b2)b2.scrollTop=y},0)};
     s.querySelector("#gdC").onclick=closeSheet;s.querySelector("#gdD").onchange=re;
     s.querySelectorAll("[data-gdk]").forEach(b=>b.onclick=()=>kidDaySheet(b.dataset.gdk,s.querySelector("#gdD").value||d));
+    s.querySelectorAll("[data-gdph]").forEach(f=>f.onchange=()=>{const fl=f.files[0];if(fl)dayAddPhoto(f.dataset.gdph,s.querySelector("#gdD").value||d,fl)});
     s.querySelectorAll("[data-gdd]").forEach(sl=>sl.onchange=()=>{const [cid,nid]=sl.dataset.gdd.split("|");mutChild(cid,x=>{const o=(x.notes||[]).find(z=>z.id===nid);if(!o)return;iaApplyDest(x,o,sl.value,dyDest(x,o));o.ranged=1});toast("Note reclassée");setTimeout(re,60)});
     s.querySelectorAll("[data-gdc]").forEach(b=>b.onclick=()=>{const i=b.dataset.gdc.indexOf("|");const cid=b.dataset.gdc.slice(0,i),k=b.dataset.gdc.slice(i+1);mutChild(cid,x=>addChecks(x,[k],d,b.dataset.gdn2));toast("Case cochée");setTimeout(re,60)});
     s.querySelectorAll("[data-gdu]").forEach(b=>b.onclick=()=>{const i=b.dataset.gdu.indexOf("|");const cid=b.dataset.gdu.slice(0,i),k=b.dataset.gdu.slice(i+1);mutChild(cid,x=>{const L=(x.checks||{})[k];if(L){x.checks[k]=L.filter(z=>z!==d);if(!x.checks[k].length)delete x.checks[k]}});toast("Case retirée");setTimeout(re,60)});
@@ -1854,6 +1856,59 @@ function consCsvSheet(gid0){const gid=null;const GS=[...S.groups.entries()].sort
           if(!x.dob&&r.dob)x.dob=r.dob;
           const toks=r.nom.split(/\s+/);if(!x.nom&&toks.length>1&&norm(toks[0])===norm(x.name))x.nom=toks.slice(1).join(" ")});n++}
       closeSheet();render();toast(`${n} consentement${n>1?"s":""} rangé${n>1?"s":""}${nf?` · ${nf} fiche${nf>1?"s":""} créée${nf>1?"s":""}`:""}`)}})}
+/* ---------- v28 : import unique (fichiers, zip), facilitateurs écrits, emblème photo, photos dans la rencontre ---------- */
+async function unzipFiles(file){const buf=new Uint8Array(await file.arrayBuffer());const dv=new DataView(buf.buffer);let eocd=-1;
+  for(let i=buf.length-22;i>=Math.max(0,buf.length-70000);i--){if(dv.getUint32(i,true)===0x06054b50){eocd=i;break}}if(eocd<0)throw new Error("zip illisible");
+  const n=dv.getUint16(eocd+10,true);let p=dv.getUint32(eocd+16,true);const out=[];
+  for(let k=0;k<n;k++){if(dv.getUint32(p,true)!==0x02014b50)break;const meth=dv.getUint16(p+10,true),csz=dv.getUint32(p+20,true),fl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),off=dv.getUint32(p+42,true);
+    const name=new TextDecoder().decode(buf.slice(p+46,p+46+fl));p+=46+fl+xl+cl;if(/\/$/.test(name)||/(^|\/)(__MACOSX|\.)/.test(name))continue;
+    const lfl=dv.getUint16(off+26,true),lxl=dv.getUint16(off+28,true);const data=buf.slice(off+30+lfl+lxl,off+30+lfl+lxl+csz);let text;
+    if(meth===0)text=new TextDecoder().decode(data);else if(meth===8&&typeof DecompressionStream!=="undefined")text=await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();else continue;
+    out.push({name,text})}
+  return out}
+function impGroupOf(bloc){if(bloc.__gid&&S.groups.has(bloc.__gid))return bloc.__gid;if(typeof bloc.groupe==="string"&&S.groups.has(bloc.groupe))return bloc.groupe;if(bloc.groupe&&bloc.groupe.id&&S.groups.has(bloc.groupe.id))return bloc.groupe.id;
+  const names=[...new Set((bloc.extraits||[]).map(x=>String(x.enfant||"")).filter(Boolean))];let best="",bs=0;
+  [...S.groups.keys()].forEach(gid=>{const kids=childrenOf(gid);const sc=names.filter(nm=>kids.some(([,c])=>kidNames(c).some(k=>norm(k)===norm(nm)))).length;if(sc>bs){bs=sc;best=gid}});return best}
+function impParse(text,name){const t=String(text||"").trim();const out=[];let o=null;
+  try{const m=t.match(/[\[{][\s\S]*[\]}]/);o=JSON.parse(m?m[0]:t)}catch(e){return [{kind:"err",name,why:"pas un fichier du carnet"}]}
+  const take=x=>{if(!x||typeof x!=="object")return;if(/carnet-analyse-reponse/.test(x.format||""))out.push({kind:"ana",gid:x.groupe&&x.groupe.id||x.groupe,data:x,name});
+    else if(x.format==="carnet-import"&&Array.isArray(x.items))x.items.forEach(take);
+    else if(Array.isArray(x.rencontres))x.rencontres.forEach(r=>take(Object.assign({},r,typeof x.groupe==="string"?{__gid:x.groupe}:{})));
+    else if(Array.isArray(x.extraits))out.push({kind:"bloc",gid:impGroupOf(x),data:x,name});
+    else if(Array.isArray(x))x.forEach(take)};
+  take(o);if(!out.length)out.push({kind:"err",name,why:"format inconnu"});return out}
+function importSheet(){openSheet(`<h3>📥 Importer</h3><p class="muted small" style="margin:0">Les fichiers préparés par Claude : analyses (.json), notes d'une journée (.txt ou .json), ou un zip qui les contient. Aucun appel à l'IA. Vous relisez avant d'enregistrer.</p>
+    <div class="row-actions"><label class="btn primary">📂 Choisir les fichiers<input type="file" id="imF" multiple accept=".json,.txt,.zip,application/json,text/plain,application/zip" hidden></label></div>
+    <details><summary class="small">ou coller un texte</summary><textarea class="field" id="imP" style="min-height:90px" placeholder="Collez ici le contenu du fichier"></textarea><button class="btn small" id="imPG">Importer</button></details>
+    <div id="imR"></div><div class="row-actions"><button class="btn" id="imC">Fermer</button></div>`,s=>{
+    s.querySelector("#imC").onclick=closeSheet;
+    const run=async files=>{const items=[];for(const f of files){try{if(/\.zip$/i.test(f.name)||f.type==="application/zip"){for(const z of await unzipFiles(f))items.push(...impParse(z.text,z.name))}else items.push(...impParse(await f.text(),f.name))}catch(e){items.push({kind:"err",name:f.name,why:"illisible"})}}impPlan(s,items)};
+    s.querySelector("#imF").onchange=e=>{run([...e.target.files]);e.target.value=""};
+    s.querySelector("#imPG").onclick=()=>{const t=s.querySelector("#imP").value.trim();if(t)impPlan(s,impParse(t,"texte collé"))}})}
+function impPlan(s,items){const ok=items.filter(x=>x.kind!=="err"&&x.gid&&S.groups.has(x.gid)),bad=items.filter(x=>!ok.includes(x));
+  ok.sort((a,b)=>(a.kind==="ana"?0:1)-(b.kind==="ana"?0:1)||String(a.data.date||"").localeCompare(String(b.data.date||"")));
+  const gn=gid=>(S.groups.get(gid)||{}).name||"?";
+  s.querySelector("#imR").innerHTML=`<h4 style="margin:10px 0 4px">${ok.length} élément${ok.length>1?"s":""} à importer</h4>${ok.map(x=>`<div class="small" style="border-top:1px dashed var(--line);padding:4px 0">${x.kind==="ana"?`🤝 Analyse · <b>${esc(gn(x.gid))}</b> · ${x.data.notes.length} note${x.data.notes.length>1?"s":""}`:`📝 Notes du ${fmtD(x.data.date||todayISO())} · <b>${esc(gn(x.gid))}</b> · ${(x.data.extraits||[]).length} extrait${(x.data.extraits||[]).length>1?"s":""}`}</div>`).join("")}
+    ${bad.length?`<p class="small" style="color:#A33">Ignorés : ${bad.map(x=>esc(x.name||"?")+(x.why?" ("+esc(x.why)+")":x.kind!=="err"?" (groupe introuvable)":"")).join(", ")}</p>`:""}
+    ${ok.length?`<p class="muted small">Une relecture s'ouvre pour chaque élément, l'une après l'autre.</p><div class="row-actions"><button class="btn primary" id="imGo">Commencer</button></div>`:""}`;
+  const go=s.querySelector("#imGo");if(go)go.onclick=()=>impRun(ok,0)}
+function impRun(q,i){window._impNext=null;if(i>=q.length){render();toast("Import terminé");return}const x=q[i];const nx=()=>setTimeout(()=>impRun(q,i+1),250);
+  if(x.kind==="ana"){window._impNext=nx;const r=anImport(x.gid,JSON.stringify(x.data));if(r===false){window._impNext=null;nx()}return}
+  const b=x.data;const d=/^\d{4}-\d{2}-\d{2}$/.test(b.date||"")?b.date:todayISO();const names=new Set((b.extraits||[]).map(e=>norm(e.enfant||"")));
+  const dup=[];childrenOf(x.gid).forEach(([cid,c])=>{if(!kidNames(c).some(k=>names.has(norm(k))))return;(c.notes||[]).forEach(n=>{if(n.date===d&&!n.clean&&/^(terrain|groupe|manuel)$/.test(n.src||""))dup.push([cid,c.name,n])})});
+  const open=()=>{window._impNext=nx;pasteSheet(x.gid,d,{prefill:"=== BLOC CARNET ===\n"+JSON.stringify(b)+"\n=== FIN BLOC ==="});setTimeout(()=>{const src=document.querySelector("#pSrc");if(src)src.checked=false;const g=document.querySelector("#pGo");if(g)g.click()},120)};
+  if(!dup.length){open();return}
+  openSheet(`<h3>Notes déjà présentes le ${fmtD(d)}</h3><p class="small">${dup.length} note${dup.length>1?"s":""} non rangée${dup.length>1?"s":""} (dictée${dup.length>1?"s":""}) existe${dup.length>1?"nt":""} déjà pour cette date dans ${esc((S.groups.get(x.gid)||{}).name||"")}. Les remplacer par les notes propres du fichier ? Elles resteront dans « Notes supprimées ».</p>
+    <div style="max-height:220px;overflow:auto">${dup.map(([,nm,n])=>`<p class="small" style="margin:4px 0"><b>${esc(nm)}</b> · ${esc(String(n.text).slice(0,120))}${String(n.text).length>120?"…":""}</p>`).join("")}</div>
+    <div class="row-actions"><button class="btn primary" id="dpY">Remplacer</button><button class="btn" id="dpN">Garder les deux</button></div>`,s=>{
+    s.querySelector("#dpN").onclick=()=>{closeSheet();open()};
+    s.querySelector("#dpY").onclick=()=>{const by={};dup.forEach(([cid,,n])=>(by[cid]=by[cid]||[]).push(n.id));Object.entries(by).forEach(([cid,ids])=>mutChild(cid,c=>{c.notes=(c.notes||[]).filter(z=>!ids.includes(z.id))}));closeSheet();setTimeout(open,80)}})}
+/* Facilitateurs : liste propre à un enfant */
+function facilsList(cid){return ((CUSTOM&&CUSTOM._facil)||[]).filter(x=>!x.only||x.only===cid).map(x=>[x.id,x.t,x.only]).reduce((a,x)=>a.concat([x]),FACILITATEURS.map(x=>[x[0],x[1]]))}
+/* Emblème de groupe */
+function grpImg(g){return g&&g.emPh?g.emPh:img((EMBLEMS[(g||{}).emblem]||EMBLEMS.roue).img)}
+/* Photo ajoutée pendant la révision d'une rencontre */
+async function dayAddPhoto(cid,d,file,after){const ok=await addPhoto(cid,"portrait",d,file);if(!ok)return;const c=S.children.get(cid);const p=(c.photos||[]).slice(-1)[0];if(p)photoSheet(cid,p.id);after&&after()}
 /* ---------- Activités proposées ---------- */
 function actBank(g){const m=new Map();Object.values(g.activites||{}).forEach(L=>(L||[]).forEach(a=>{const k=norm(a.text);const o=m.get(k)||{text:a.text,occ:a.occ,n:0};o.n++;if(!o.occ&&a.occ)o.occ=a.occ;m.set(k,o)}));return [...m.values()].sort((a,b)=>b.n-a.n)}
 function actBlock(gid,d){const g=S.groups.get(gid);const L=(g.activites||{})[d]||[];const fut=d>todayISO();const bank=actBank(g).filter(b=>!L.some(a=>norm(a.text)===norm(b.text))).slice(0,12);
@@ -2647,7 +2702,7 @@ function carnetSpec(g,kids){const T=tpl(g);
   const kl=kids.map(([,c])=>{const al=kidNames(c).slice(1);return `- ${c.name}${al.length?" (aussi écrit : "+al.join(", ")+")":""}`}).join("\n");
   const sl=T.sections.map(x=>`${x.id} = ${(occOf(x.id)||{}).titre||x.titre}${(occOf(x.id)||{subs:[1]}).subs.length>1?" / "+x.titre:""}\n`+x.rows.map(r=>r.free?`  ${x.id}.${r.id} = ${r.label} (note libre)`:`  ${x.id}.${r.id} = ${r.label} : `+r.steps.map((st,i)=>`[${x.id}.${r.id}.${stK(st,i)}] ${stT(st)}`).join(" ; ")).join("\n")).join("\n")+"\nportrait = qui il est (intérêts, ce qui le calme, ce qui est difficile, ce que dit la famille)";
   const ol=(g.objectifs||[]).map(o=>`- ${o.id} = ${o.label}`).join("\n")||"(aucun)";
-  const fl=facils().map(([k,t])=>`- ${k} = ${t}`).join("\n");
+  const fl=facilsList(null).map(([k,t])=>`- ${k} = ${t}`).join("\n");
   return `ENFANTS DU GROUPE (dans le bloc, écris le nom exactement comme le premier nom) :
 ${kl}
 
@@ -2715,7 +2770,7 @@ function settingsTop(){const ai=getAI();const gs=[...S.groups.entries()];
   <section class="card"><h3 style="font-size:1.35rem">Ordre de priorité</h3><p class="muted small" style="margin:2px 0 8px">Affiche le bouton « Ordonner » dans les fiches, pour placer les occupations et les repères par priorité pour un enfant, ou en masquer.</p>
   <label class="chk"><input type="checkbox" data-act="ordToggle" ${ordOn()?"checked":""}> Afficher le bouton Ordonner</label></section>
   <section class="card"><h3 style="font-size:1.35rem">Facilitateurs</h3><p class="muted small" style="margin:2px 0 8px">Les stratégies proposées dans la Synthèse de chaque enfant. Ajoutez les vôtres.</p>
-  <ul class="plist">${facils().map(([k,t])=>`<li>· ${esc(t)}${(CUSTOM._facil||[]).some(x=>x.id===k)?`<span class="custtag">ajouté</span><button class="x" aria-label="Retirer" data-act="delFacil" data-x="${k}">✕</button>`:""}</li>`).join("")}</ul>
+  <ul class="plist">${facilsList(null).map(([k,t])=>`<li>· ${esc(t)}${(CUSTOM._facil||[]).some(x=>x.id===k)?`<span class="custtag">ajouté</span><button class="x" aria-label="Retirer" data-act="delFacil" data-x="${k}">✕</button>`:""}</li>`).join("")}</ul>
   <div class="addline"><input class="field" id="facNew" placeholder="Ex. : Chanson de transition"><button class="btn" data-act="addFacil">Ajouter</button></div></section>`}
 function newPhotoCount(){if(!window.CARNET_LOCAL)return 0;const done=new Set(LOCAL.meta.photoIds||[]);let n=0;S.children.forEach(c=>(c.photos||[]).forEach(p=>{if(!done.has(p.id))n++}));return n}
 async function storeInfo(){const el=document.getElementById("storeInfo");if(!el||!navigator.storage||!navigator.storage.estimate)return;try{const e=await navigator.storage.estimate();const per=navigator.storage.persisted?await navigator.storage.persisted():false;
@@ -2739,7 +2794,7 @@ function viewSettings(){
       <select class="field" id="nr-t-${sid}"><option value="rep">Répertoire : des cases sans ordre</option><option value="prog">Progression : des étapes en ordre</option></select>
       <textarea class="field" id="nr-s-${sid}" placeholder="Un élément par ligne"></textarea>
       <div class="row-actions"><button class="btn primary" data-act="addCustRow" data-t="${tk}" data-s="${sid}">Ajouter la ligne</button></div></div></div></section>`});
-  return setColl(settingsTop(),"top")+`<section class="card"><div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;font-size:1.25rem;flex:1">Banque d'objectifs</h3><button class="btn" data-act="bankOpen">Ouvrir</button></div><p class="muted small" style="margin:4px 0 0">${BANK.length} objectifs avec généralisation et modalités. Cochez-en pour les ajouter à la fiche d'un enfant.</p></section>`+((window.CONS?CONS.settingsHTML():"")+`<section class="card"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0;font-size:1.25rem;flex:1">Importer des consentements</h3><button class="btn small" data-act="consCsv">📥 Google Forms (CSV)</button></div><p class="muted small" style="margin:4px 0 0">Les réponses d'un formulaire Google sont rangées dans la fiche de chaque enfant, tous groupes confondus.</p></section>`)+regSettings();
+  return setColl(settingsTop(),"top")+`<section class="card"><div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;font-size:1.25rem;flex:1">Banque d'objectifs</h3><button class="btn" data-act="bankOpen">Ouvrir</button></div><p class="muted small" style="margin:4px 0 0">${BANK.length} objectifs avec généralisation et modalités. Cochez-en pour les ajouter à la fiche d'un enfant.</p></section>`+((window.CONS?CONS.settingsHTML():"")+`<section class="card"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0;font-size:1.25rem;flex:1">Importer</h3><button class="btn small primary" data-act="importAny">📥 Fichiers de Claude</button><button class="btn small" data-act="consCsv">📥 Google Forms (CSV)</button></div><p class="muted small" style="margin:4px 0 0">Fichiers de Claude : analyses et notes (.json, .txt, .zip), sans IA. Consentements : les réponses d'un formulaire Google sont rangées dans la fiche de chaque enfant, tous groupes confondus.</p></section>`)+regSettings();
 }
 function ageSheet(k,label){const ag=ageOf(k);const toYM=m=>m==null?"":(Math.floor(m/12)+"."+String(m%12).padStart(2,"0"));
   openSheet(`<h3>Âge attendu</h3><p class="muted small" style="margin:0">${esc(label)}</p><p class="muted small" style="margin:0">Notation années.mois, comme la Talbot : 2.06 = 2 ans 6 mois.</p>
@@ -2995,23 +3050,25 @@ function eclairGroupSheet(gid){const kids=childrenOf(gid).slice().sort((x,y)=>x[
 function notesMenu(gid){const g=S.groups.get(gid);const d=S.obsDate;
   if(sample){const n=iaPending(gid).length;openSheet(`<h3>Notes</h3><p class="small" style="margin:0 0 10px">${n?`<b>${n} note${n>1?"s":""}</b> pas encore rangée${n>1?"s":""} ou corrigée${n>1?"s":""}, toutes dates confondues : notes rapides, notes du terrain, notes des fiches et observations.`:"Toutes les notes sont rangées et corrigées."}</p>
     <div class="row-actions">${iaBtn(gid,true)}<button class="btn" id="nmC">Fermer</button></div>
+    <div style="margin-top:12px;border-top:1px dashed var(--line);padding-top:8px"><button class="btn primary" id="nmImp3">📥 Importer</button> <span class="muted small">les fichiers préparés par Claude (.json, .txt, .zip), sans IA</span></div>
     <div style="margin-top:12px;border-top:1px dashed var(--line);padding-top:8px"><button class="btn" id="nmAn2">🤝 Analyse avec Claude</button> <span class="muted small">exporter les notes, les analyser dans l'appli Claude, importer sa réponse (sans crédits du carnet)</span></div>
     <div style="margin-top:12px;border-top:1px dashed var(--line);padding-top:8px"><p class="small" style="margin:0 0 6px"><b>Notes prises ailleurs</b> <span class="muted">(papier, autre appli) : classez-les avec votre propre IA, sans crédits du carnet.</span></p>
       <div class="row-actions"><button class="btn small" id="nmIA2">Instructions IA</button><button class="btn small" id="nmImp2">Importer la réponse de l'IA</button></div></div>
     <details style="margin-top:12px"><summary class="small"><b>Reprendre le rangement</b> de notes déjà traitées</summary><p class="small muted" style="margin:4px 0">Repasse les notes des fiches avec les règles actuelles (découpage, copie chez les autres enfants, cases). Rien n'est enregistré avant votre relecture.</p>
       <div class="row-actions" style="align-items:center"><label class="small">Depuis le <input type="date" class="field" id="nmSince" value="${new Date(Date.now()-30*864e5).toISOString().slice(0,10)}" style="width:auto;display:inline-block"></label><button class="btn small" id="nmRedo">✨ Reprendre</button></div></details>
     <details style="margin-top:8px"><summary class="small"><b>Repasser les cases</b> des notes déjà rangées</summary><p class="small muted" style="margin:4px 0">Relit les notes seulement pour proposer les cases oubliées (schémas, types de jeu…). Le texte des notes ne change pas. Vous choisissez avant que ce soit coché.</p>
-      <div class="row-actions" style="align-items:center"><label class="small">Depuis le <input type="date" class="field" id="nmCs" value="${new Date(Date.now()-30*864e5).toISOString().slice(0,10)}" style="width:auto;display:inline-block"></label><button class="btn small" id="nmCsGo">✨ Repasser les cases</button></div></details>`,s=>{s.querySelector("#nmAn2").onclick=()=>anSheet(gid);s.querySelector("#nmCsGo").onclick=()=>iaCasesRun(gid,s.querySelector("#nmCs").value||"2000-01-01");s.querySelector("#nmC").onclick=closeSheet;s.querySelector("#nmIA2").onclick=()=>copyText(instrText(gid),"Instructions copiées : collez-les dans votre IA");s.querySelector("#nmImp2").onclick=()=>pasteSheet(gid,S.obsDate||todayISO(),{replace:true});s.querySelector("#nmRedo").onclick=()=>iaRun(gid,{since:s.querySelector("#nmSince").value||"2000-01-01"})});return}
+      <div class="row-actions" style="align-items:center"><label class="small">Depuis le <input type="date" class="field" id="nmCs" value="${new Date(Date.now()-30*864e5).toISOString().slice(0,10)}" style="width:auto;display:inline-block"></label><button class="btn small" id="nmCsGo">✨ Repasser les cases</button></div></details>`,s=>{s.querySelector("#nmAn2").onclick=()=>anSheet(gid);s.querySelector("#nmImp3").onclick=importSheet;s.querySelector("#nmCsGo").onclick=()=>iaCasesRun(gid,s.querySelector("#nmCs").value||"2000-01-01");s.querySelector("#nmC").onclick=closeSheet;s.querySelector("#nmIA2").onclick=()=>copyText(instrText(gid),"Instructions copiées : collez-les dans votre IA");s.querySelector("#nmImp2").onclick=()=>pasteSheet(gid,S.obsDate||todayISO(),{replace:true});s.querySelector("#nmRedo").onclick=()=>iaRun(gid,{since:s.querySelector("#nmSince").value||"2000-01-01"})});return}
   openSheet(`<h3>Notes</h3><label class="f">Date<input type="date" class="field" id="nmD" value="${d}"></label>
   <div class="nmenu">
    <button class="nmi" id="nmExp"><b>Exporter mes notes du jour</b><span></span></button>
    <button class="nmi" id="nmImp"><b>Importer la réponse de l'IA</b><span></span></button>
    <button class="nmi" id="nmIA"><b>Instructions IA</b><span></span></button>
+   <button class="nmi" id="nmImpAll"><b>📥 Importer</b><span>Fichiers de Claude (.json, .txt, .zip), sans IA</span></button>
    <button class="nmi" id="nmAn"><b>🤝 Analyse avec Claude</b><span>Exporter mes notes, importer sa réponse</span></button>
    <button class="nmi" id="nmRg"><b>Ranger les notes du terrain</b><span></span></button>
    ${sample?`<button class="nmi" id="nmMp"><b>Mettre au propre avec Claude</b><span>Toutes les notes de cette date, réécrites proprement (avant / après)</span></button>`:""}
   </div><button class="btn" id="nmC">Fermer</button>`,s=>{
-    s.querySelector("#nmAn").onclick=()=>anSheet(gid);s.querySelector("#nmIA").onclick=()=>copyText(instrText(gid),"Instructions copiées : collez-les dans votre IA");
+    s.querySelector("#nmAn").onclick=()=>anSheet(gid);s.querySelector("#nmImpAll").onclick=importSheet;s.querySelector("#nmIA").onclick=()=>copyText(instrText(gid),"Instructions copiées : collez-les dans votre IA");
     const dd=()=>s.querySelector("#nmD").value||todayISO();
     s.querySelector("#nmD").onchange=()=>{S.obsDate=dd();notesMenu(gid)};
     s.querySelector("#nmC").onclick=closeSheet;s.querySelector("#nmImp").onclick=()=>pasteSheet(gid,dd(),{replace:true});
@@ -3032,7 +3089,7 @@ function syntheseCore(cid,c){const sy=c.synth||{};const old=Object.entries(SPHER
   const L=cqm(c);
   h+=`<section class="card"><h3 style="font-size:1.3rem;margin-bottom:4px">Ce qui marche pour ${esc(c.name)}</h3><p class="muted small" style="margin:0 0 8px">Du plus fréquent au moins fréquent. Touchez pour les exemples.</p>
   ${L.length?`<div class="cqml">${L.map(x=>`<button class="cqmi" data-act="cqmOpen" data-id="${cid}" data-k="${x.k}"><b>${esc(x.t)}</b> <span class="muted small">${x.n} fois</span></button>`).join("")}</div>`:`<p class="muted small">Rien encore.</p>`}
-  ${det("fac-"+cid,"Ajouter un facilitateur à la main",`<div class="steps">${facils().map(([k,t])=>{const on=((c.facil||{})[k]||[]).length>0;return `<button class="step${on?" on":""}" data-act="facil" data-id="${cid}" data-k="${k}" aria-pressed="${on}"><span class="t">${esc(t)}</span></button>`}).join("")}</div>`)}</section>`;
+  ${det("fac-"+cid,"Ajouter un facilitateur à la main",`<div class="addline" style="flex-wrap:wrap"><input class="field" id="fp-${cid}" placeholder="Écrire un facilitateur pour ${esc(c.name)} (ex. : tâches concrètes, lui permettre d'aider l'adulte)" style="flex:1 1 220px"><button class="btn" data-act="facPerso" data-id="${cid}">Ajouter</button><label class="chk small" style="flex-basis:100%"><input type="checkbox" id="fpc-${cid}"> Ajouter aussi à la liste commune (pour tous les enfants)</label></div><div class="steps">${facilsList(cid).map(([k,t,only])=>{const on=((c.facil||{})[k]||[]).length>0;return `<span style="display:inline-flex;align-items:center"><button class="step${on?" on":""}" data-act="facil" data-id="${cid}" data-k="${k}" aria-pressed="${on}"><span class="t">${esc(t)}${only?' <small class="muted">· propre à '+esc(c.name)+'</small>':""}</span></button>${only?`<button class="x" aria-label="Retirer" data-act="delFacil" data-x="${k}">✕</button>`:""}</span>`}).join("")}</div>`)}</section>`;
   const ex=(c.explore||[]).slice().sort((a,b)=>(a.done?1:0)-(b.done?1:0)||(b.date||"").localeCompare(a.date||""));
   h+=`<section class="card"><h3 style="font-size:1.3rem;margin-bottom:4px">À explorer et à surveiller</h3>
   <div class="addline"><input class="field" id="exNew" placeholder="Hypothèse, question, élément à revoir"><button class="btn primary" data-act="addExplore" data-id="${cid}">Ajouter</button></div>
@@ -3055,7 +3112,7 @@ function viewSynthese(cid,c,T){
     ${[["forces","Forces observées"],["soutien","Ce qu'on soutient"],["fonctionne","Ce qui fonctionne pour lui"]].map(([f,l])=>`<label>${l}<textarea class="field" data-act="synth" data-id="${cid}" data-k="${k}" data-f="${f}">${esc(v[f]||"")}</textarea></label>`).join("")}
     ${v.maj?`<span class="upd">Mis à jour le ${fmtD(v.maj,true)}</span>`:""}</div></div></section>`});
   const fa=c.facil||{};
-  h+=`<section class="card"><h3 style="font-size:1.3rem;margin-bottom:8px">Facilitateurs qui ont fonctionné</h3><div class="steps">${facils().map(([k,t])=>{const a=(fa[k]||[]).slice().sort();const on=a.length>0;
+  h+=`<section class="card"><h3 style="font-size:1.3rem;margin-bottom:8px">Facilitateurs qui ont fonctionné</h3><div class="steps">${facilsList(cid).map(([k,t])=>{const a=(fa[k]||[]).slice().sort();const on=a.length>0;
     return `<button class="step${on?" on":""}" data-act="facil" data-id="${cid}" data-k="${k}" aria-pressed="${on}"><span class="t">${esc(t)}</span>${on?`<span class="d">${a.map(d=>fmtD(d)).join(" · ")}</span>`:""}</button>`}).join("")}</div></section>`;
   const ex=(c.explore||[]).slice().sort((a,b)=>(a.done?1:0)-(b.done?1:0)||(b.date||"").localeCompare(a.date||""));
   h+=`<section class="card"><h3 style="font-size:1.3rem;margin-bottom:4px">À explorer et à surveiller</h3><p class="muted small" style="margin:0 0 10px">Hypothèses, questions, éléments à revoir aux prochaines rencontres.</p>
@@ -3128,7 +3185,7 @@ document.addEventListener("click",e=>{
   else if(a==="setAI"){try{localStorage.setItem("carnet-ai",k)}catch(e){}render()}
   else if(a==="copyInstr"){const t=instrText(b.dataset.id);copyText(t,"Instructions copiées")}
   else if(a==="addFacil"){const inp=$("#facNew");const t=inp.value.trim();if(!t){inp.focus();return}inp.value="";CUSTOM._facil=(CUSTOM._facil||[]).concat({id:"f"+Math.random().toString(36).slice(2,8),t});saveCustom();toast("Facilitateur ajouté")}
-  else if(a==="delFacil"){confirmSheet("Retirer ce facilitateur ? Ce qui a déjà été coché reste enregistré.",()=>{CUSTOM._facil=(CUSTOM._facil||[]).filter(x=>x.id!==b.dataset.x);saveCustom()})}
+  else if(a==="delFacil"){const it=(CUSTOM._facil||[]).find(x=>x.id===b.dataset.x);confirmSheet(it&&it.only?"Retirer ce facilitateur de la fiche ?":"Retirer ce facilitateur ? Ce qui a déjà été coché reste enregistré.",()=>{CUSTOM._facil=(CUSTOM._facil||[]).filter(x=>x.id!==b.dataset.x);saveCustom();if(it&&it.only)mutChild(it.only,x=>{if(x.facil)delete x.facil[it.id]})})}
   else if(a==="recap")recapSheet(id);
   else if(a==="dayNotes"||a==="expDay")exportDaySheet(id);
   else if(a==="actRow"){S.rowFilter=Object.assign({},S.rowFilter,{row:k});render()}
@@ -3159,7 +3216,9 @@ document.addEventListener("click",e=>{
   else if(a==="iaAll")iaRun(id);
   else if(a==="gInfo")grpInfoSheet(id);
   else if(a==="homeLinks")homeLinksSheet();
-  else if(a==="consCsv")consCsvSheet(null);
+  else if(a==="consCsv")consCsvSheet(null);else if(a==="importAny")importSheet();
+  else if(a==="facPerso"){const inp=document.getElementById("fp-"+id);const t=(inp&&inp.value||"").trim();if(!t){inp&&inp.focus();return}const all=document.getElementById("fpc-"+id);const fid="f"+Math.random().toString(36).slice(2,8);
+    CUSTOM._facil=(CUSTOM._facil||[]).concat(Object.assign({id:fid,t},all&&all.checked?{}:{only:id}));saveCustom();mutChild(id,x=>{x.facil=x.facil||{};x.facil[fid]=[S.obsDate]});toast("Facilitateur ajouté")}
   else if(a==="gDay")groupDaySheet(id,S.obsDate);else if(a==="gMeet")meetingSheet("g",id);else if(a==="mtNew")meetingSheet("e",id);else if(a==="mtOpen")meetingSheet("e",id,b.dataset.m);
   else if(a==="search")searchSheet(b.dataset.sc,id);else if(a==="day")kidDaySheet(id,S.obsDate);else if(a==="noteShare")noteShareSheet(id,b.dataset.n);
   else if(a==="noteHist")noteHistSheet(id,b.dataset.n);else if(a==="trash")trashSheet(id);else if(a==="gOver")groupOverview(id);else if(a==="gRem")remindersSheet(id);
@@ -3388,13 +3447,14 @@ function groupSheet(gid,openPart){const g=gid?S.groups.get(gid):{name:"",templat
   ${gid?`<div style="margin-top:10px"><p class="label" style="margin:0 0 4px">Enfants du groupe</p><div class="row-actions" style="margin:0"><button type="button" class="btn small" data-act="newChild" data-id="${gid}">+ Un enfant</button><button type="button" class="btn small" data-act="bulkKids" data-id="${gid}">+ Plusieurs</button></div></div>`:""}
   ${gid?grpInfoForm(g):""}${gid&&window.CONS?CONS.groupFormHTML(g):""}
   <label class="f">Équipe (facultatif)<input class="field" id="gEq" value="${esc(g.equipe||"")}" placeholder="Ex. : ergo + TES"></label>
-  <div class="f"><span style="font-weight:600;font-size:.92rem">Emblème</span><div class="avpick" style="grid-template-columns:repeat(4,1fr)">${Object.entries(EMBLEMS).map(([k,em])=>`<button type="button" data-em="${k}" class="${g.emblem===k?"on":""}" title="${em.nom}"><img src="${img(em.img)}" alt="${em.nom}"></button>`).join("")}</div></div>
+  <div class="f"><span style="font-weight:600;font-size:.92rem">Emblème</span><div class="avpick" style="grid-template-columns:repeat(4,1fr)">${Object.entries(EMBLEMS).map(([k,em])=>`<button type="button" data-em="${k}" class="${g.emblem===k?"on":""}" title="${em.nom}"><img src="${img(em.img)}" alt="${em.nom}"></button>`).join("")}<label class="${g.emPh?"on":""}" id="gEmPhL" title="Ma photo" style="display:flex;align-items:center;justify-content:center;cursor:pointer;border-radius:12px;overflow:hidden;min-height:60px;border:2px dashed var(--line)">${g.emPh?`<img src="${g.emPh}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:`<span class="small">📷 Ma photo</span>`}<input type="file" accept="image/*" hidden id="gEmPh"></label></div><p class="muted small" style="margin:2px 0 0">De préférence une photo sans enfant (forêt, objet du groupe).</p></div>
   <div class="row-actions"><button class="btn primary" id="gSave">${gid?"Enregistrer":"Créer le groupe"}</button><button class="btn" id="gCancel">Annuler</button>${gid?`<button class="btn danger" id="gDel" style="margin-left:auto">Supprimer</button>`:""}</div>`,s=>{
     grpInfoBind(s);if(openPart==="infos"){const d=s.querySelector("#gInfoDet");if(d){d.open=true;setTimeout(()=>d.scrollIntoView({block:"start"}),50)}}
-    let em=g.emblem||"mesanges";s.querySelectorAll("[data-em]").forEach(x=>x.onclick=()=>{em=x.dataset.em;s.querySelectorAll("[data-em]").forEach(y=>y.classList.toggle("on",y===x))});
+    let em=g.emblem||"mesanges";let emPh=g.emPh||"";const phL=s.querySelector("#gEmPhL");s.querySelectorAll("[data-em]").forEach(x=>x.onclick=()=>{em=x.dataset.em;emPh="";phL.classList.remove("on");phL.innerHTML='<span class="small">📷 Ma photo</span><input type="file" accept="image/*" hidden id="gEmPh">';bindPh();s.querySelectorAll("[data-em]").forEach(y=>y.classList.toggle("on",y===x))});
+    const bindPh=()=>{const f=s.querySelector("#gEmPh");if(f)f.onchange=async()=>{if(!f.files[0])return;try{emPh=await smallPhoto(f.files[0]);phL.classList.add("on");phL.innerHTML=`<img src="${emPh}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%"><input type="file" accept="image/*" hidden id="gEmPh">`;bindPh();s.querySelectorAll("[data-em]").forEach(y=>y.classList.remove("on"))}catch(e){toast("Photo illisible.")}}};bindPh();
     s.querySelector("#gCancel").onclick=closeSheet;
     s.querySelector("#gSave").onclick=()=>{const name=s.querySelector("#gName").value.trim();if(!name){s.querySelector("#gName").focus();return}
-      const id=gid||uid("g");const obj=Object.assign({journal:[],createdAt:todayISO()},gid?JSON.parse(JSON.stringify(g)):{},{name,template:s.querySelector("#gTpl").value,emblem:em,equipe:s.querySelector("#gEq").value.trim()});grpInfoRead(s,obj);if(window.CONS)CONS.groupFormRead(s,obj);
+      const id=gid||uid("g");const obj=Object.assign({journal:[],createdAt:todayISO()},gid?JSON.parse(JSON.stringify(g)):{},{name,template:s.querySelector("#gTpl").value,emblem:em,equipe:s.querySelector("#gEq").value.trim()});if(emPh)obj.emPh=emPh;else delete obj.emPh;grpInfoRead(s,obj);if(window.CONS)CONS.groupFormRead(s,obj);
       const gk=s.querySelector("#gKids");if(gk&&gid){const NK=gk.value.split(/\n+/).map(x=>x.trim()).filter(Boolean);const base0=childrenOf(gid).length;NK.forEach((nm,i)=>{const id=uid("c");S.children.set(id,{groupId:gid,name:nm,avatar:AVATARS[(base0+i)%AVATARS.length],checks:{},sout:{},free:{},notes:[],synth:{},facil:{},next:[],createdAt:todayISO()});persist("children",id)});if(NK.length)toast(`${NK.length} enfant${NK.length>1?"s":""} ajouté${NK.length>1?"s":""}`)}const so=s.querySelector("#gShowObj");if(so){if(so.checked)delete obj.hideGObj;else obj.hideGObj=true}
       S.groups.set(id,obj);persist("groups",id);if(!gid)addKids(id,(s.querySelector("#gKids")||{}).value||"");closeSheet();gid?render():go("g-"+id)};
     if(gid)s.querySelector("#gDel").onclick=()=>{const kids=childrenOf(gid);confirmSheet(`Supprimer le groupe ${g.name}${kids.length?" et ses "+kids.length+" fiches":""} ?`,()=>{kids.forEach(([cid])=>{S.children.delete(cid);persist("children",cid)});S.groups.delete(gid);persist("groups",gid);go("accueil")})};
@@ -3476,7 +3536,7 @@ function pasteSheet(gid,atDate,opts){opts=opts||{};
       const sugOn=s.querySelector("#pSug").checked;const keepSrc=s.querySelector("#pSrc").checked;S.sugPref=sugOn;
       let date=s.querySelector("#pDate").value||todayISO();const pc=s.querySelector("#pCtx").value.trim();const out=s.querySelector("#pOut");const btn=s.querySelector("#pGo");
       const goAll=list=>{const q=list.slice().sort((a,b)=>String(a.date||"").localeCompare(String(b.date||"")));let i=0;
-        const next=()=>{if(i>=q.length){closeSheet();render();return}const b=q[i];const n=q.length;b.__step=n>1?`Rencontre ${i+1} sur ${n}`:"";b.__next=i<n-1?next:null;i++;go(b,i>1)};next()};
+        const next=()=>{if(i>=q.length){closeSheet();render();const f=window._impNext;window._impNext=null;f&&f();return}const b=q[i];const n=q.length;b.__step=n>1?`Rencontre ${i+1} sur ${n}`:"";b.__next=i<n-1?next:null;i++;go(b,i>1)};next()};
       const go=(bloc,noSrc)=>{if(opts.terrain)bloc.__terrain=true;if(opts.inbox)bloc.__inbox=opts.inbox;if(opts.replace)bloc.__replace=true;if(bloc.date&&/^\d{4}-\d{2}-\d{2}$/.test(bloc.date))date=bloc.date;
         if(pc&&((S.groups.get(gid).ctx||{})[date]||"")!==pc){const gg=JSON.parse(JSON.stringify(S.groups.get(gid)));gg.ctx=gg.ctx||{};gg.ctx[date]=pc;S.groups.set(gid,gg);persist("groups",gid)}
         if(!sugOn)(bloc.extraits||[]).forEach(x=>{x.cases=[];x.pasencore=[];x.reperes=[];x.soutien=[];x.facilitateurs=[];x.objectif=null});
@@ -3839,7 +3899,7 @@ render();
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 <script>window.SYNC_CFG={"url": "https://lvwotuglgilspssufihp.supabase.co", "key": "sb_publishable_-CD7IcAGCJ9c_bwV7pIhiw_6OZXbFcB"}</script>
-<script src="supabase.js?v=carnet-sync-v27"></script>
-<script src="sync.js?v=carnet-sync-v27"></script>
+<script src="supabase.js?v=carnet-sync-v28"></script>
+<script src="sync.js?v=carnet-sync-v28"></script>
 </body>
 </html>

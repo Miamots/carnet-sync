@@ -1,0 +1,24 @@
+name: Garder Supabase actif
+
+# Touche la base deux fois par semaine pour éviter la mise en pause
+# des projets gratuits (7 jours sans activité). Ne lit aucune donnée :
+# la requête est refusée par les règles d'accès et renvoie une liste vide.
+on:
+  schedule:
+    - cron: "23 13 * * 1,4"   # lundi et jeudi, vers 8 h 23 (heure du Québec)
+  workflow_dispatch:           # bouton « Run workflow » pour tester
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Requête à Supabase
+        run: |
+          code=$(curl -sS -o /dev/null -w "%{http_code}" \
+            "https://lvwotuglgilspssufihp.supabase.co/rest/v1/spaces?select=id&limit=1" \
+            -H "apikey: sb_publishable_-CD7IcAGCJ9c_bwV7pIhiw_6OZXbFcB")
+          echo "Réponse de Supabase : $code"
+          if [ "$code" -ge 500 ] || [ "$code" = "000" ]; then
+            echo "Supabase ne répond pas : le projet est peut-être en pause. Réactivez-le sur supabase.com."
+            exit 1
+          fi
