@@ -47,6 +47,10 @@ function supaBackend(){
     async consCreate(space,token,meta,iv){ok(await sb.from("consent_requests").insert({token,space_id:space,meta,meta_iv:iv}))},
     async consList(space){return ok(await sb.from("consent_requests").select("token,payload,payload_iv,used_at").eq("space_id",space).not("used_at","is",null))},
     async consDelete(token){ok(await sb.from("consent_requests").delete().eq("token",token))},
+    async linkCreate(space,token,meta,iv){ok(await sb.from("consent_links").insert({token,space_id:space,meta,meta_iv:iv}))},
+    async linkClose(token){ok(await sb.from("consent_links").update({closed_at:new Date().toISOString()}).eq("token",token))},
+    async linkResp(space){return ok(await sb.from("consent_link_responses").select("id,token,payload,payload_iv,created_at").eq("space_id",space).order("id"))},
+    async linkRespDelete(id){ok(await sb.from("consent_link_responses").delete().eq("id",id))},
     subscribe(space,cb){const ch=sb.channel("docs-"+space).on("postgres_changes",{event:"*",schema:"public",table:"docs",filter:"space_id=eq."+space},()=>cb()).subscribe();return()=>sb.removeChannel(ch)}
   }}
 
@@ -355,11 +359,12 @@ const CONS=window.CONS={DESC_DEF:"Le projet a pour but de stimuler les habileté
     const rows=kids.map(([cid,c])=>{const L=CONS.list(c);const sg=L.find(r=>r.status==="signe");const pd=L.find(r=>r.status==="envoye");return {cid,c,sg,pd}});
     const ids=rows.flatMap(r=>r.sg&&r.sg.files?r.sg.files.filter(f=>/^image\//.test(f.mime)).map(f=>f.id):[]);await CONS.preload(ids);
     const pdfs=rows.flatMap(r=>r.sg&&r.sg.files?r.sg.files.filter(f=>!/^image\//.test(f.mime)).map(f=>({f,c:r.c})):[]);const n=rows.filter(r=>r.sg).length;
-    openSheet(`<h3>Consentements · ${esc(g.name)}</h3><p class="small muted" style="margin:0">${n} sur ${rows.length} signé${n>1?"s":""}.</p><div class="row-actions" style="margin:6px 0"><button class="btn small" id="cgCsv">📥 Importer Google Forms (CSV)</button></div>
+    openSheet(`<h3>Consentements · ${esc(g.name)}</h3><p class="small muted" style="margin:0">${n} sur ${rows.length} signé${n>1?"s":""}.</p><div class="row-actions" style="margin:6px 0"><button class="btn small" id="cgLk">🔗 Lien pour tout le groupe${CONS.linkOpen(g)?" (actif)":""}</button><button class="btn small" id="cgCsv">📥 Importer Google Forms (CSV)</button></div>${CONS.inboxHTML(gid)}
       <div style="margin:8px 0">${rows.map(r=>`<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)"><b style="flex:1">${esc(r.c.name)}</b><span class="small">${r.sg?`✅ ${r.sg.type==="papier"?"papier, ":""}${CONS.fd(r.sg.signedAt)}`:r.pd?"⏳ en attente":"—"}</span>${r.sg?`<button class="btn small ghost" data-cons="view" data-id="${r.cid}" data-r="${r.sg.id}">Voir</button>`:""}</div>`).join("")}</div>
       <div class="row-actions"><button class="btn primary" id="cgP" ${n?"":"disabled"}>Imprimer / PDF (${n})</button><button class="btn" id="cgC">Fermer</button></div>
       ${pdfs.length?`<p class="small" style="margin:10px 0 4px"><b>PDF à joindre séparément</b> (ils ne peuvent pas être fusionnés dans le document) :</p>${pdfs.map(({f,c})=>`<button class="btn small ghost" data-cons="pdf" data-f="${f.id}">📄 ${esc(c.name)} · ${esc(f.name||"PDF")}</button>`).join(" ")}`:""}`,s=>{
-        s.querySelector("#cgC").onclick=closeSheet;s.querySelector("#cgCsv").onclick=()=>consCsvSheet(gid);
+        s.querySelector("#cgC").onclick=closeSheet;s.querySelector("#cgCsv").onclick=()=>consCsvSheet(gid);s.querySelector("#cgLk").onclick=()=>CONS.linkSheet(gid);
+        s.querySelectorAll("[data-cgq]").forEach(b=>b.onclick=()=>{const box=b.closest(".cgq");CONS.inboxAct(gid,box.dataset.q,b.dataset.cgq,box.querySelector("select").value)});
         s.querySelector("#cgP").onclick=()=>printHTML(rows.filter(r=>r.sg).map(r=>`<div style="break-after:page">${CONS.docHTML(r.cid,r.sg.id)}</div>`).join(""))})},
   async send(cid){if(!SYNC.on){toast("Activez d'abord la synchronisation.");return}const c=S.children.get(cid);const g=S.groups.get(c.groupId)||{};
     const token=b64u.to(crypto.getRandomValues(new Uint8Array(16)));const raw=crypto.getRandomValues(new Uint8Array(16));const k=b64u.to(raw);
@@ -383,11 +388,50 @@ const CONS=window.CONS={DESC_DEF:"Le projet a pour but de stimuler les habileté
       if(!rec)continue;if(rec.status==="signe"){try{await SYNC.be.consDelete(row.token)}catch(e){}continue}
       let txt,data;try{const key=await crypto.subtle.importKey("raw",b64u.from(rec.k),"AES-GCM",false,["decrypt"]);txt=dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(row.payload_iv)},key,unb64(row.payload)));data=JSON.parse(txt)}catch(e){console.warn("consentement illisible",e);continue}
       const h=[...new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(txt)))].map(x=>x.toString(16).padStart(2,"0")).join("");
-      const E=data.enfant||{};
-      mutChild(cid,x=>{const r=(x.consents||[]).find(z=>z.token===row.token);if(!r)return;Object.assign(r,{status:"signe",signedAt:row.used_at||data.at,data,hash:h});
+      mutChild(cid,x=>{const r=(x.consents||[]).find(z=>z.token===row.token);if(!r)return;Object.assign(r,{status:"signe",signedAt:row.used_at||data.at,data,hash:h});CONS.applyInfo(x,data)});
+      try{await SYNC.be.consDelete(row.token)}catch(e){}toast("Consentement reçu pour "+(S.children.get(cid)||{}).name)}
+    try{await CONS.pollLinks()}catch(e){console.warn("liens de groupe",e)}},
+  applyInfo(x,data){const E=data.enfant||{};
         if(!x.dob&&/^\d{4}-\d{2}-\d{2}$/.test(E.ddn||""))x.dob=E.ddn;if(!x.nom&&E.nom){const pr=String(x.name||"").trim().toLowerCase(),full=String(E.nom).trim();if(full.toLowerCase().startsWith(pr+" ")&&full.length>pr.length+1)x.nom=full.slice(pr.length+1).trim()}const lg=[E.l1,E.l2,E.l3].filter(v=>String(v||"").trim()).join(", ");if(!x.langues&&lg)x.langues=lg;
-        x.infos=Object.assign({},x.infos||{},{nomComplet:E.nom||"",adresse:E.adresse||"",tel:E.tel||"",courriel:E.courriel||"",allergies:E.allergies?("Oui : "+(E.allergies_detail||"")):"Non",poids:E.poids||"",maj:todayISO(),src:"consentement"})});
-      try{await SYNC.be.consDelete(row.token)}catch(e){}toast("Consentement reçu pour "+(S.children.get(cid)||{}).name)}},
+        x.infos=Object.assign({},x.infos||{},{nomComplet:E.nom||"",adresse:E.adresse||"",tel:E.tel||"",courriel:E.courriel||"",allergies:E.allergies?("Oui : "+(E.allergies_detail||"")):"Non",poids:E.poids||"",maj:todayISO(),src:"consentement"})},
+  async pollLinks(){if(!SYNC.be.linkResp)return;const links=new Map();S.groups.forEach((g,gid)=>(g.consLinks||[]).forEach(l=>links.set(l.token,{gid,l})));if(!links.size)return;
+    const rows=await SYNC.be.linkResp(SYNC.space.id);let n=0;const seen=new Set();S.groups.forEach(g=>(g.consInbox||[]).forEach(q=>seen.add(q.id)));
+    for(const row of rows||[]){const hit=links.get(row.token);if(!hit)continue;const id="cg"+row.id;
+      if(!seen.has(id)){let txt,data;try{const key=await crypto.subtle.importKey("raw",b64u.from(hit.l.k),"AES-GCM",false,["decrypt"]);txt=dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(row.payload_iv)},key,unb64(row.payload)));data=JSON.parse(txt)}catch(e){console.warn("consentement illisible",e);continue}
+        const h=[...new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(txt)))].map(x=>x.toString(16).padStart(2,"0")).join("");
+        mutGroup(hit.gid,g=>{g.consInbox=g.consInbox||[];if(!g.consInbox.some(q=>q.id===id))g.consInbox.push({id,token:row.token,at:row.created_at||data.at,data,hash:h})});seen.add(id);n++}
+      try{await SYNC.be.linkRespDelete(row.id)}catch(e){}}
+    if(n)toast(n+" consentement"+(n>1?"s":"")+" reçu"+(n>1?"s":"")+" : à classer dans « Consentements » du groupe")},
+  inboxCount(gid){return ((S.groups.get(gid)||{}).consInbox||[]).length},
+  linkOpen(g){return (g.consLinks||[]).filter(l=>!l.closed).slice(-1)[0]||null},
+  linkUrl(l){return location.origin+location.pathname.replace(/[^/]*$/,"")+"consentement.html#g="+l.token+"&k="+l.k},
+  async linkSheet(gid){const g=S.groups.get(gid);if(!g)return;const l=CONS.linkOpen(g);
+    if(!l){openSheet(`<h3>🔗 Lien pour tout le groupe · ${esc(g.name)}</h3><p class="small" style="margin:0 0 8px">Un seul lien, le même pour tous les parents du groupe. Chaque parent écrit le nom de son enfant ; un parent qui a deux enfants remplit le formulaire deux fois. Les réponses arrivent chiffrées dans « Consentements » du groupe, et vous les classez en un toucher (le carnet suggère l'enfant).</p>
+        <p class="small muted">Le lien reste actif 90 jours. Désactivez-le quand tous les formulaires sont reçus.</p><div class="row-actions"><button class="btn primary" id="clMk">Créer le lien</button><button class="btn" id="clNo">Annuler</button></div>`,s=>{
+        s.querySelector("#clNo").onclick=closeSheet;s.querySelector("#clMk").onclick=()=>SYNC.act(async()=>{if(!SYNC.on){toast("Activez d'abord la synchronisation.");return}
+          const token=b64u.to(crypto.getRandomValues(new Uint8Array(16)));const raw=crypto.getRandomValues(new Uint8Array(16));const k=b64u.to(raw);
+          const key=await crypto.subtle.importKey("raw",raw,"AES-GCM",false,["encrypt"]);const iv=crypto.getRandomValues(new Uint8Array(12));
+          const meta={e:"",grp:1,g:String(g.name||"").replace(/\s*\([^)]*\)\s*$/,""),desc:CONS.desc(g),d:todayISO(),items:CONS.metaItems(g)};
+          const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc.encode(JSON.stringify(meta)));
+          try{await SYNC.be.linkCreate(SYNC.space.id,token,b64(ct),b64(iv))}catch(e){toast("Impossible de créer le lien. La commande SQL « consentement-groupe » a-t-elle été collée dans Supabase ?");return}
+          mutGroup(gid,x=>{(x.consLinks=x.consLinks||[]).push({token,k,at:new Date().toISOString(),by:getMe()})});CONS.linkSheet(gid)})});return}
+    const url=CONS.linkUrl(l);const msg=`Bonjour! Voici le formulaire de consentement pour la classe nature (${String(g.name||"").replace(/\s*\([^)]*\)\s*$/,"")}). Ça prend environ 3 minutes, directement sur votre téléphone. Si vous avez plus d'un enfant dans le groupe, remplissez-le une fois pour chaque enfant : ${url}`;
+    openSheet(`<h3>🔗 Lien pour tout le groupe · ${esc(g.name)}</h3><p class="small" style="margin:0 0 8px">Lien créé le ${CONS.fd(l.at)}. Le même message pour tous les parents.</p>
+      <textarea class="field" id="clMsg" style="min-height:130px;font-size:.9rem">${esc(msg)}</textarea>
+      <div class="row-actions">${navigator.share?`<button class="btn primary" id="clSh">Partager (Messenger…)</button>`:""}<button class="btn${navigator.share?"":" primary"}" id="clCp">Copier le message</button><button class="btn" id="clC">Fermer</button></div>
+      <p class="muted small">Quand tous les formulaires sont reçus : <button class="btn small ghost" id="clOff">Désactiver le lien</button></p>`,s=>{
+        s.querySelector("#clC").onclick=()=>CONS.groupSheet(gid);s.querySelector("#clCp").onclick=()=>copyText(s.querySelector("#clMsg").value,"Message copié : collez-le dans Messenger");
+        const sh=s.querySelector("#clSh");if(sh)sh.onclick=()=>navigator.share({text:s.querySelector("#clMsg").value}).catch(()=>{});
+        s.querySelector("#clOff").onclick=()=>confirmSheet("Désactiver ce lien ? Les parents qui l'ouvriront verront qu'il n'est plus actif. Les réponses déjà envoyées arriveront quand même.",()=>SYNC.act(async()=>{try{await SYNC.be.linkClose(l.token)}catch(e){}mutGroup(gid,x=>{const z=(x.consLinks||[]).find(q=>q.token===l.token);if(z)z.closed=new Date().toISOString()});toast("Lien désactivé");CONS.groupSheet(gid)}))})},
+  inboxHTML(gid){const g=S.groups.get(gid);const L=(g&&g.consInbox)||[];if(!L.length)return "";const kids=childrenOf(gid);const others=[...S.groups.entries()].filter(([k])=>k!==gid);
+    return `<div style="background:#FBF4E2;border-radius:12px;padding:8px 12px;margin:8px 0"><p style="margin:0 0 4px"><b>📥 À classer (${L.length})</b> <span class="small muted">reçus par le lien du groupe</span></p>${L.map(q=>{const E=(q.data||{}).enfant||{};const sug=csvKidMatch(gid,E.nom||"",gid)||csvKidMatch(null,E.nom||"",gid);const opt=([k,c])=>`<option value="${k}" ${k===sug?"selected":""}>${esc(c.name)}${c.nom?" "+esc(c.nom):""}${k===sug?" (suggéré)":""}</option>`;
+      return `<div class="cgq" data-q="${esc(q.id)}" style="border-top:1px dashed var(--line);padding:6px 0"><div class="small"><b>${esc(E.nom||"(nom non écrit)")}</b>${E.ddn?" · né·e le "+esc(E.ddn):""}<br><span class="muted">Par ${esc(((q.data||{}).parents||[]).map(p=>p.nom+(p.qualite?" ("+p.qualite+")":"")).join(" et "))} · ${CONS.fd(q.at)}</span></div>
+        <div class="row" style="gap:6px;align-items:center;margin-top:4px"><select class="field" style="flex:1;font-size:.9rem;padding:4px 8px"><option value="">— Choisir l'enfant —</option>${kids.map(opt).join("")}${others.map(([og,gg])=>{const K=childrenOf(og);return K.length?`<optgroup label="${esc(gg.name)}">${K.map(opt).join("")}</optgroup>`:""}).join("")}</select><button class="btn small primary" data-cgq="ok">✓ Classer</button><button class="btn small ghost" data-cgq="del" aria-label="Supprimer">🗑️</button></div></div>`}).join("")}</div>`},
+  inboxAct(gid,qid,a,cid){const g=S.groups.get(gid);const q=((g&&g.consInbox)||[]).find(z=>z.id===qid);if(!q)return;
+    if(a==="del"){confirmSheet("Supprimer cette réponse sans la classer ? Elle sera effacée du carnet.",()=>{mutGroup(gid,x=>{x.consInbox=(x.consInbox||[]).filter(z=>z.id!==qid)});toast("Réponse supprimée");CONS.groupSheet(gid)});return}
+    if(!cid){toast("Choisissez d'abord l'enfant.");return}const l=(g.consLinks||[]).find(z=>z.token===q.token)||{};
+    mutChild(cid,x=>{x.consents=x.consents||[];if(x.consents.some(z=>z.id===q.id))return;x.consents.push({id:q.id,token:q.token,via:"groupe",sentAt:l.at||q.at,status:"signe",signedAt:q.at,data:q.data,hash:q.hash,by:l.by||getMe(),classedBy:getMe(),classedAt:new Date().toISOString()});CONS.applyInfo(x,q.data)});
+    mutGroup(gid,x=>{x.consInbox=(x.consInbox||[]).filter(z=>z.id!==qid)});toast("Consentement classé : "+(S.children.get(cid)||{}).name);CONS.groupSheet(gid)},
   docHTML(cid,rid){const c=S.children.get(cid);const r=(c.consents||[]).find(x=>x.id===rid);if(!r)return "";
     if(r.type==="papier"&&r.src==="gforms"&&r.gf){const G=r.gf,pf=(r.files||[]).filter(f=>!/^image\//.test(f.mime));
       return `<div class="oxdoc cons"><div style="display:flex;justify-content:space-between;align-items:center"><img src="assets/logo-coclinique.png" alt="" style="height:54px"><img src="assets/logo-caal.png" alt="" style="height:60px"></div>
@@ -413,7 +457,7 @@ const CONS=window.CONS={DESC_DEF:"Le projet a pour but de stimuler les habileté
       ${Object.entries(sec).map(([s,L])=>`<div class="oxk"><h3>${esc(s)}</h3>${s==="Prise de risque saine"&&T.risque?`<p class="oxs small">${esc(T.risque)}</p>`:""}${L.map(it=>`<p class="oxs"><b style="display:inline-block;min-width:2.6em;color:${D.rep[it.k]?"#3D6A4A":"#8A6D5A"}">${D.rep[it.k]?"Oui":"Non"}</b> ${esc(it.t)}${it.l?` <span class="small">${esc(it.l.join(", "))}</span>`:""}</p>`).join("")}</div>`).join("")}
       <div class="oxk"><h3>Droits</h3><p class="oxs small">${esc(T.droits||"")}</p></div>
       <div class="oxk"><h3>Signature${(D.parents||[]).length>1?"s":""}</h3><div style="display:flex;gap:16px;flex-wrap:wrap">${(D.parents||[]).map(p=>`<figure style="margin:0"><img src="${p.sig}" alt="Signature" style="height:90px;max-width:280px;border-bottom:1px solid #999"><figcaption class="small">${esc(p.nom)}</figcaption></figure>`).join("")}</div>
-        <p class="oxs small">Signé électroniquement le ${new Date(r.signedAt).toLocaleString("fr-CA",{dateStyle:"long",timeStyle:"short"})}, par lien personnel envoyé le ${CONS.fd(r.sentAt)}${r.by?" par "+esc(r.by):""}.</p>
+        <p class="oxs small">Signé électroniquement le ${new Date(r.signedAt).toLocaleString("fr-CA",{dateStyle:"long",timeStyle:"short"})}, ${r.via==="groupe"?"par le lien du groupe créé le":"par lien personnel envoyé le"} ${CONS.fd(r.sentAt)}${r.classedBy?", classé par "+esc(r.classedBy):""}${r.by?" par "+esc(r.by):""}.</p>
         ${r.counter?`<p class="oxs small">Reçu et contresigné par ${esc(r.counter.by||"l'intervenante")} le ${CONS.fd(r.counter.at)}.</p>`:""}
         ${ech?`<p class="oxs small">Autorisations de partage de renseignements valides jusqu'au ${CONS.fd(ech)}.</p>`:""}
         <p class="oxs small muted">Empreinte numérique (SHA-256) : <span style="word-break:break-all">${r.hash}</span></p></div></div>`},

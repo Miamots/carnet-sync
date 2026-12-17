@@ -49,3 +49,6 @@ Recopiez les instructions quand vous ajoutez un enfant, un objectif ou des repè
 Remplacez les fichiers dans le dépôt, puis changez la ligne `const VERSION="carnet-v2";` dans `sw.js`
 (ex. `carnet-v3`). Les appareils prendront la nouvelle version à la prochaine ouverture avec réseau.
 Les données sur les appareils ne sont pas touchées.
+
+## v29 : un lien de consentement pour tout le groupe
+Avant la première utilisation : coller `consentement-groupe.sql` dans Supabase → SQL Editor → Run (une seule fois).

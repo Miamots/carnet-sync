@@ -34,7 +34,7 @@ const CFG={url:"https://lvwotuglgilspssufihp.supabase.co",key:"sb_publishable_-C
 const $=s=>document.querySelector(s);const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const b64u={to:b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),from:s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")+"===".slice((s.length+3)%4)),c=>c.charCodeAt(0))};
 const b64={to:b=>{const a=new Uint8Array(b);let s="";for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode.apply(null,a.subarray(i,i+0x8000));return btoa(s)},from:s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))};
-const H=new URLSearchParams(location.hash.slice(1));const TOKEN=H.get("t")||"",KEYRAW=H.get("k")||"";
+const H=new URLSearchParams(location.hash.slice(1));const GRP=!!H.get("g");const TOKEN=H.get("t")||H.get("g")||"",KEYRAW=H.get("k")||"";
 const rpc=(fn,body)=>fetch(CFG.url+"/rest/v1/rpc/"+fn,{method:"POST",headers:{"apikey":CFG.key,"Content-Type":"application/json"},body:JSON.stringify(body)}).then(async r=>{if(!r.ok)throw new Error("Erreur "+r.status);return r.json()});
 const CO=["Émilie Jacob (psychoéducatrice)","Mélanie Champagne (TES)","Valérie Ferron (ergothérapeute)","Alexandra Tremblay (orthophoniste)","Francis Tremblay (orthophoniste)","Gabrielle Paquin (TES)"];
 const CAAL=["Marie Thielen","Molly Moar","Lydia Drouin-Tanguay","Caerline Brumie Soifaite","Stéphanie Bonsaint","Manon Doré","Emylou Lapalme","Anouk Comtois","Elena Trembay","Shanyng Versailles","Johanne Flamand","Luk Parlavecchio"];
@@ -61,8 +61,9 @@ const DK="cons-"+TOKEN;
 function save(){try{localStorage.setItem(DK,JSON.stringify(ST))}catch(e){}}
 async function boot(){if(!TOKEN||!KEYRAW){$("#app").innerHTML=`<div class="card notice err">Ce lien est incomplet. Demandez un nouveau lien à l'intervenante.</div>`;return}
   try{if(localStorage.getItem(DK+"-ok")){return showDone(JSON.parse(localStorage.getItem(DK+"-ok")))}}catch(e){}
-  let r;try{r=await rpc("get_consent",{t:TOKEN})}catch(e){$("#app").innerHTML=`<div class="card notice err">Impossible d'ouvrir le formulaire. Vérifiez votre connexion internet, puis réessayez.</div>`;return}
+  let r;try{r=await rpc(GRP?"get_consent_link":"get_consent",{t:TOKEN})}catch(e){$("#app").innerHTML=`<div class="card notice err">Impossible d'ouvrir le formulaire. Vérifiez votre connexion internet, puis réessayez.</div>`;return}
   if(!r){$("#app").innerHTML=`<div class="card notice err">Ce formulaire n'existe plus. Demandez un nouveau lien à l'intervenante.</div>`;return}
+  if(r.closed){$("#app").innerHTML=`<div class="card notice err">Ce lien n'est plus actif. Si vous n'avez pas encore rempli le formulaire, demandez un nouveau lien à l'intervenante.</div>`;return}
   if(r.used){$("#app").innerHTML=`<div class="card done"><div class="big">✓</div><h1>Déjà rempli</h1><p>Ce formulaire a déjà été envoyé. Merci!</p></div>`;return}
   if(r.expired){$("#app").innerHTML=`<div class="card notice err">Ce lien a expiré. Demandez un nouveau lien à l'intervenante.</div>`;return}
   try{KEY=await crypto.subtle.importKey("raw",b64u.from(KEYRAW),"AES-GCM",false,["encrypt","decrypt"]);META=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:b64.from(r.iv)},KEY,b64.from(r.meta))))}
@@ -132,14 +133,15 @@ async function send(){for(let n=0;n<STEPS.length;n++){if(missing(n).length){if(n
   const payload={v:2,at,attestation:ST.two?"":(ATT[ST.att]||""),parents:ST.p.slice(0,ST.two?2:1).map((p,i)=>({nom:p.nom.trim(),qualite:p.qualite,sig:ST.sig[i]})),enfant:Object.assign({},ST.e,{allergies:ST.r.allergies,allergies_detail:ST.r.allergies?ST.e.allergies_detail||"":""}),
     rep:Object.fromEntries(ITEMS.map(it=>[it.k,ST.r[it.k]])),textes:{desc:META.desc,items:ITEMS.map(it=>({k:it.k,s:SEC[it.s]||it.s,t:it.t,l:it.l||null,y365:it.y365||0})),risque:RISQUE.replace(/<[^>]+>/g," ").replace(/\s+/g," ").trim(),droits:DROITS},ua:navigator.userAgent};
   try{const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},KEY,new TextEncoder().encode(JSON.stringify(payload)));
-    const ok=await rpc("submit_consent",{t:TOKEN,d:b64.to(ct),i:b64.to(iv)});if(!ok)throw new Error("Ce formulaire a déjà été envoyé ou le lien a expiré.");
-    const copy={at,e:META.e,g:META.g,parents:payload.parents.map(p=>p.nom+" ("+p.qualite+")"),rep:payload.rep};try{localStorage.removeItem(DK);localStorage.setItem(DK+"-ok",JSON.stringify(copy))}catch(e){}showDone(copy)}
+    const ok=await rpc(GRP?"submit_consent_link":"submit_consent",{t:TOKEN,d:b64.to(ct),i:b64.to(iv)});if(!ok)throw new Error(GRP?"Ce lien n'est plus actif.":"Ce formulaire a déjà été envoyé ou le lien a expiré.");
+    const copy={at,e:GRP?String(ST.e.nom||"").trim():META.e,g:META.g,parents:payload.parents.map(p=>p.nom+" ("+p.qualite+")"),rep:payload.rep};try{localStorage.removeItem(DK);localStorage.setItem(DK+"-ok",JSON.stringify(copy))}catch(e){}showDone(copy)}
   catch(e){b.disabled=false;b.textContent="Envoyer le formulaire";$("#err").innerHTML=`<div class="notice err" style="margin-top:10px">L'envoi n'a pas fonctionné${e&&e.message?" : "+esc(e.message):""}. Vos réponses sont gardées : réessayez dans un moment.</div>`}}
 function showDone(c){const lab=Object.fromEntries(ITEMS.map(it=>[it.k,it.t]));
   $("#app").innerHTML=`<header><img src="assets/logo-coclinique.png" alt="CO Clinique"><img src="assets/logo-caal.png" alt="CAAL"></header>
   <div class="card done"><div class="big">✓</div><h1>Merci!</h1><p>Le formulaire pour <b>${esc(c.e||"votre enfant")}</b> a bien été envoyé à l'équipe.</p><p class="small muted">Vous pouvez garder cette page comme copie (capture d'écran ou impression). L'équipe peut aussi vous envoyer la copie complète.</p>
-    <button class="btn ghost noprint" onclick="print()">Imprimer ou enregistrer en PDF</button></div>
+    <button class="btn ghost noprint" onclick="print()">Imprimer ou enregistrer en PDF</button>${GRP?`<p class="small" style="margin-top:14px">Vous avez un autre enfant dans le groupe ?</p><button class="btn noprint" id="again">Remplir pour un autre enfant</button>`:""}</div>
   <div class="card sum"><h2>Votre copie</h2><p class="small">Envoyé le ${new Date(c.at).toLocaleString("fr-CA",{dateStyle:"long",timeStyle:"short"})}${c.g?" · "+esc(c.g):""}<br>Par : ${esc((c.parents||[]).join(", "))}</p>
-    ${Object.entries(c.rep||{}).map(([k,v])=>`<p class="small"><b>${v?"Oui":"Non"}</b> ${esc(lab[k]||k)}</p>`).join("")}<p class="small muted">${esc(DROITS)}</p></div>`}
+    ${Object.entries(c.rep||{}).map(([k,v])=>`<p class="small"><b>${v?"Oui":"Non"}</b> ${esc(lab[k]||k)}</p>`).join("")}<p class="small muted">${esc(DROITS)}</p></div>`;
+  const ag=$("#again");if(ag)ag.onclick=()=>{try{const keep=JSON.parse(localStorage.getItem(DK+"-ok")||"null");localStorage.removeItem(DK+"-ok");localStorage.setItem(DK,JSON.stringify({p:ST.p,two:ST.two,att:ST.att,e:{},r:{},sig:[null,null],step:0}))}catch(e){}location.reload()}}
 boot();
 </script></body></html>
